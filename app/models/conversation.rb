@@ -62,6 +62,9 @@ class Conversation < ApplicationRecord
   include PushDataHelper
   include ConversationMuteHelpers
 
+  FILTERABLE_ADDITIONAL_ATTRIBUTE_KEYS = %w[browser_language conversation_language mail_subject referer].freeze
+  private_constant :FILTERABLE_ADDITIONAL_ATTRIBUTE_KEYS
+
   validates :account_id, presence: true
   validates :inbox_id, presence: true
   validates :contact_id, presence: true
@@ -308,15 +311,14 @@ class Conversation < ApplicationRecord
   end
 
   def list_of_keys
-    %w[team_id assignee_id assignee_agent_bot_id status snoozed_until custom_attributes label_list waiting_since
-       first_reply_created_at priority]
+    %w[campaign_id team_id assignee_id assignee_agent_bot_id status snoozed_until custom_attributes label_list waiting_since
+       first_reply_created_at priority last_activity_at]
   end
 
   def allowed_keys?
-    (
-      previous_changes.keys.intersect?(list_of_keys) ||
-      (previous_changes['additional_attributes'].present? && previous_changes['additional_attributes'][1].keys.intersect?(%w[conversation_language]))
-    )
+    additional_attributes_change = previous_changes['additional_attributes']
+    previous_changes.keys.intersect?(list_of_keys) ||
+      Array(additional_attributes_change).compact.any? { |attributes| attributes.keys.intersect?(FILTERABLE_ADDITIONAL_ATTRIBUTE_KEYS) }
   end
 
   def load_attributes_created_by_db_triggers
