@@ -53,6 +53,21 @@ RSpec.describe Conversations::UnreadCounts::Listener do
     expect(Conversations::UnreadCounts::Notifier).not_to have_received(:new)
   end
 
+  it 'notifies clients when outgoing message activity changes filtered counts' do
+    account.enable_features!(:conversation_unread_counts, :unread_count_for_filters)
+    allow(Rails.configuration.dispatcher).to receive(:dispatch)
+    message = create(:message, account: account, inbox: conversation.inbox, conversation: conversation, message_type: :outgoing)
+    event = Events::Base.new('message.created', Time.zone.now, message: message)
+
+    listener.message_created(event)
+
+    expect(Rails.configuration.dispatcher).to have_received(:dispatch).with(
+      'conversation.unread_count_changed',
+      kind_of(Time),
+      conversation: conversation
+    )
+  end
+
   it 'refreshes unread counts when conversation status changes' do
     changed_attributes = { 'status' => %w[open resolved] }
     event = Events::Base.new('conversation.status_changed', Time.zone.now, conversation: conversation, changed_attributes: changed_attributes)
@@ -73,6 +88,22 @@ RSpec.describe Conversations::UnreadCounts::Listener do
     end.to change { filtered_store.conversation_version(account.id) }.by(1)
   end
 
+  it 'notifies clients when a status change only affects filtered counts' do
+    account.enable_features!(:conversation_unread_counts, :unread_count_for_filters)
+    allow(notifier).to receive(:perform).and_return(false)
+    allow(Rails.configuration.dispatcher).to receive(:dispatch)
+    changed_attributes = { 'status' => %w[pending resolved] }
+    event = Events::Base.new('conversation.status_changed', Time.zone.now, conversation: conversation, changed_attributes: changed_attributes)
+
+    listener.conversation_status_changed(event)
+
+    expect(Rails.configuration.dispatcher).to have_received(:dispatch).with(
+      'conversation.unread_count_changed',
+      kind_of(Time),
+      conversation: conversation
+    )
+  end
+
   it 'refreshes unread counts when labels change' do
     changed_attributes = { label_list: [%w[old], %w[new]] }
     event = Events::Base.new('conversation.updated', Time.zone.now, conversation: conversation, changed_attributes: changed_attributes)
@@ -91,6 +122,20 @@ RSpec.describe Conversations::UnreadCounts::Listener do
       listener.conversation_updated(event)
     end.to change { filtered_store.conversation_version(account.id) }.by(1)
     expect(Conversations::UnreadCounts::Notifier).not_to have_received(:new)
+  end
+
+  it 'notifies clients when filtered conversation fields change' do
+    account.enable_features!(:conversation_unread_counts, :unread_count_for_filters)
+    allow(Rails.configuration.dispatcher).to receive(:dispatch)
+    event = Events::Base.new('conversation.updated', Time.zone.now, conversation: conversation, changed_attributes: { priority: [nil, 'high'] })
+
+    listener.conversation_updated(event)
+
+    expect(Rails.configuration.dispatcher).to have_received(:dispatch).with(
+      'conversation.unread_count_changed',
+      kind_of(Time),
+      conversation: conversation
+    )
   end
 
   it 'invalidates filtered counts when last activity time changes' do
@@ -135,6 +180,20 @@ RSpec.describe Conversations::UnreadCounts::Listener do
     end.to change { filtered_store.conversation_version(account.id) }.by(1)
   end
 
+  it 'notifies clients when the conversation contact changes' do
+    account.enable_features!(:conversation_unread_counts, :unread_count_for_filters)
+    allow(Rails.configuration.dispatcher).to receive(:dispatch)
+    event = Events::Base.new('conversation.contact_changed', Time.zone.now, conversation: conversation)
+
+    listener.conversation_contact_changed(event)
+
+    expect(Rails.configuration.dispatcher).to have_received(:dispatch).with(
+      'conversation.unread_count_changed',
+      kind_of(Time),
+      conversation: conversation
+    )
+  end
+
   it 'refreshes unread counts when assignee changes' do
     changed_attributes = { assignee_id: [nil, 1] }
     event = Events::Base.new('assignee.changed', Time.zone.now, conversation: conversation, changed_attributes: changed_attributes)
@@ -143,6 +202,22 @@ RSpec.describe Conversations::UnreadCounts::Listener do
 
     expect(Conversations::UnreadCounts::Notifier).to have_received(:new).with(conversation, changed_attributes: changed_attributes)
     expect(notifier).to have_received(:perform)
+  end
+
+  it 'notifies clients when an assignee change only affects filtered counts' do
+    account.enable_features!(:conversation_unread_counts, :unread_count_for_filters)
+    allow(notifier).to receive(:perform).and_return(false)
+    allow(Rails.configuration.dispatcher).to receive(:dispatch)
+    changed_attributes = { assignee_id: [nil, 1] }
+    event = Events::Base.new('assignee.changed', Time.zone.now, conversation: conversation, changed_attributes: changed_attributes)
+
+    listener.assignee_changed(event)
+
+    expect(Rails.configuration.dispatcher).to have_received(:dispatch).with(
+      'conversation.unread_count_changed',
+      kind_of(Time),
+      conversation: conversation
+    )
   end
 
   it 'invalidates filtered counts when a user is mentioned' do
@@ -165,6 +240,22 @@ RSpec.describe Conversations::UnreadCounts::Listener do
     expect(notifier).to have_received(:perform)
   end
 
+  it 'notifies clients when a team change only affects filtered counts' do
+    account.enable_features!(:conversation_unread_counts, :unread_count_for_filters)
+    allow(notifier).to receive(:perform).and_return(false)
+    allow(Rails.configuration.dispatcher).to receive(:dispatch)
+    changed_attributes = { team_id: [nil, 1] }
+    event = Events::Base.new('team.changed', Time.zone.now, conversation: conversation, changed_attributes: changed_attributes)
+
+    listener.team_changed(event)
+
+    expect(Rails.configuration.dispatcher).to have_received(:dispatch).with(
+      'conversation.unread_count_changed',
+      kind_of(Time),
+      conversation: conversation
+    )
+  end
+
   it 'invalidates filtered counts when a conversation is deleted' do
     account.enable_features!(:unread_count_for_filters)
     conversation_data = deleted_conversation_data(conversation)
@@ -172,6 +263,22 @@ RSpec.describe Conversations::UnreadCounts::Listener do
     expect do
       listener.conversation_deleted(Events::Base.new('conversation.deleted', Time.zone.now, conversation_data: conversation_data))
     end.to change { filtered_store.conversation_version(account.id) }.by(1)
+  end
+
+  it 'notifies clients when a deleted conversation only affects filtered counts' do
+    account.enable_features!(:conversation_unread_counts, :unread_count_for_filters)
+    conversation_data = deleted_conversation_data(conversation)
+    allow(Rails.configuration.dispatcher).to receive(:dispatch)
+
+    listener.conversation_deleted(Events::Base.new('conversation.deleted', Time.zone.now, conversation_data: conversation_data))
+
+    expect(Rails.configuration.dispatcher).to have_received(:dispatch).with(
+      'conversation.unread_count_changed',
+      kind_of(Time),
+      conversation_data: conversation_data.stringify_keys
+    )
+  ensure
+    store.clear_account!(account.id)
   end
 
   it 'removes unread count memberships when a conversation is deleted' do

@@ -12,23 +12,27 @@ class Conversations::UnreadCounts::Listener < BaseListener
     account = message.account
     return unless account.feature_enabled?('conversation_unread_counts') || account.feature_enabled?(filtered_count_feature_flag)
 
-    invalidate_filtered_conversation(message.conversation)
+    conversation = message.conversation
+    invalidate_filtered_conversation(conversation)
 
-    return unless message.incoming?
-    return unless account.feature_enabled?('conversation_unread_counts')
+    return notify_filtered_count_change(conversation) unless message.incoming?
+    return notify_filtered_count_change(conversation) unless account.feature_enabled?('conversation_unread_counts')
 
-    refresh(message.conversation)
+    notify_filtered_count_change(conversation) unless refresh(conversation)
   end
 
   def conversation_status_changed(event)
     conversation, = extract_conversation_and_account(event)
     invalidate_filtered_conversation(conversation)
-    refresh(conversation, event.data[:changed_attributes])
+    notify_filtered_count_change(conversation) unless refresh(conversation, event.data[:changed_attributes])
   end
 
   def conversation_updated(event)
     conversation, = extract_conversation_and_account(event)
-    invalidate_filtered_conversation(conversation) if filtered_conversation_update_changed?(event.data[:changed_attributes])
+    if filtered_conversation_update_changed?(event.data[:changed_attributes])
+      invalidate_filtered_conversation(conversation)
+      notify_filtered_count_change(conversation)
+    end
     return unless label_changed?(event.data[:changed_attributes])
 
     refresh(conversation, event.data[:changed_attributes])
@@ -37,18 +41,19 @@ class Conversations::UnreadCounts::Listener < BaseListener
   def conversation_contact_changed(event)
     conversation, = extract_conversation_and_account(event)
     invalidate_filtered_conversation(conversation)
+    notify_filtered_count_change(conversation)
   end
 
   def assignee_changed(event)
     conversation, = extract_conversation_and_account(event)
     invalidate_filtered_conversation(conversation)
-    refresh(conversation, event.data[:changed_attributes])
+    notify_filtered_count_change(conversation) unless refresh(conversation, event.data[:changed_attributes])
   end
 
   def team_changed(event)
     conversation, = extract_conversation_and_account(event)
     invalidate_filtered_conversation(conversation)
-    refresh(conversation, event.data[:changed_attributes])
+    notify_filtered_count_change(conversation) unless refresh(conversation, event.data[:changed_attributes])
   end
 
   def conversation_mentioned(event)
@@ -62,9 +67,15 @@ class Conversations::UnreadCounts::Listener < BaseListener
     return if conversation_data.blank?
 
     account = Account.find_by(id: conversation_data[:account_id])
+    return if account.blank?
+
     filtered_count_invalidator(account).conversation_changed!
-    return unless account&.feature_enabled?('conversation_unread_counts')
-    return unless remove_deleted_conversation(account, conversation_data)
+    return unless account.feature_enabled?('conversation_unread_counts')
+
+    unless remove_deleted_conversation(account, conversation_data)
+      notify_deleted_filtered_count_change(account, conversation_data)
+      return
+    end
 
     Rails.configuration.dispatcher.dispatch(CONVERSATION_UNREAD_COUNT_CHANGED, Time.zone.now, conversation_data: conversation_data.to_h)
   end
@@ -125,6 +136,19 @@ class Conversations::UnreadCounts::Listener < BaseListener
 
   def invalidate_filtered_conversation(conversation)
     filtered_count_invalidator(conversation.account).conversation_changed!
+  end
+
+  def notify_filtered_count_change(conversation)
+    return unless conversation.account.feature_enabled?('conversation_unread_counts')
+    return unless conversation.account.feature_enabled?(filtered_count_feature_flag)
+
+    Rails.configuration.dispatcher.dispatch(CONVERSATION_UNREAD_COUNT_CHANGED, Time.zone.now, conversation: conversation)
+  end
+
+  def notify_deleted_filtered_count_change(account, conversation_data)
+    return unless account.feature_enabled?(filtered_count_feature_flag)
+
+    Rails.configuration.dispatcher.dispatch(CONVERSATION_UNREAD_COUNT_CHANGED, Time.zone.now, conversation_data: conversation_data.to_h)
   end
 
   def filtered_count_invalidator(account)
