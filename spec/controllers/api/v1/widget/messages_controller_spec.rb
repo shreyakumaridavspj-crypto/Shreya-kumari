@@ -178,13 +178,83 @@ RSpec.describe '/api/v1/widget/messages', type: :request do
         conversation.mute!
 
         message_params = { content: 'hello world', timestamp: Time.current }
+        expect do
+          post api_v1_widget_messages_url,
+               params: { website_token: web_widget.website_token, message: message_params },
+               headers: { 'X-Auth-Token' => token },
+               as: :json
+        end.not_to change(contact.conversations, :count)
+
+        expect(response).to have_http_status(:success)
+        expect(conversation.reload.resolved?).to be(true)
+      end
+
+      it 'creates a new conversation instead of reopening a resolved one when messages after resolved are not allowed' do
+        web_widget.inbox.update!(allow_messages_after_resolved: false)
+        conversation.resolved!
+
+        message_params = { content: 'retry message', timestamp: Time.current }
+        expect do
+          post api_v1_widget_messages_url,
+               params: { website_token: web_widget.website_token, message: message_params },
+               headers: { 'X-Auth-Token' => token },
+               as: :json
+        end.to change(contact.conversations, :count).by(1)
+
+        expect(response).to have_http_status(:success)
+        expect(conversation.reload.resolved?).to be(true)
+        expect(contact.conversations.last.open?).to be(true)
+      end
+
+      it 'reopens the resolved conversation when messages after resolved are allowed' do
+        conversation.resolved!
+
+        message_params = { content: 'hello again', timestamp: Time.current }
+        expect do
+          post api_v1_widget_messages_url,
+               params: { website_token: web_widget.website_token, message: message_params },
+               headers: { 'X-Auth-Token' => token },
+               as: :json
+        end.not_to change(contact.conversations, :count)
+
+        expect(response).to have_http_status(:success)
+        expect(conversation.reload.open?).to be(true)
+      end
+
+      it 'does not use an older open conversation when the latest conversation is resolved' do
+        web_widget.inbox.update!(allow_messages_after_resolved: false)
+        # conversation (from let) is the older open one; create a newer resolved on top of it
+        create(:conversation, contact: contact, account: account,
+                              inbox: web_widget.inbox, contact_inbox: contact_inbox,
+                              status: :resolved)
+
+        message_params = { content: 'retry message', timestamp: Time.current }
         post api_v1_widget_messages_url,
              params: { website_token: web_widget.website_token, message: message_params },
              headers: { 'X-Auth-Token' => token },
              as: :json
 
         expect(response).to have_http_status(:success)
-        expect(conversation.reload.resolved?).to be(true)
+        new_conversation = contact.conversations.last
+        expect(new_conversation.id).not_to eq(conversation.id)
+        expect(new_conversation.open?).to be(true)
+        expect(conversation.reload.open?).to be(true)
+      end
+
+      it 'reopens resolved conversation and posts message when lock_to_single_conversation is true' do
+        web_widget.inbox.update!(lock_to_single_conversation: true)
+        conversation.resolved!
+
+        message_params = { content: 'retry message', timestamp: Time.current }
+        expect do
+          post api_v1_widget_messages_url,
+               params: { website_token: web_widget.website_token, message: message_params },
+               headers: { 'X-Auth-Token' => token },
+               as: :json
+        end.not_to change(contact.conversations, :count)
+
+        expect(response).to have_http_status(:success)
+        expect(conversation.reload.open?).to be(true)
       end
 
       it 'does not create resolved activity messages when snoozed conversation is opened' do
