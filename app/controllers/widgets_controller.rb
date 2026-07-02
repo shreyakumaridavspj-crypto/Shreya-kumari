@@ -80,9 +80,66 @@ class WidgetsController < ActionController::Base
     if @web_widget.allowed_domains.blank? || embedded_from_non_web_origin?
       response.headers.delete('X-Frame-Options')
     else
-      domains = @web_widget.allowed_domains.split(',').map(&:strip).join(' ')
-      response.headers['Content-Security-Policy'] = "frame-ancestors #{domains}"
+      response.headers['Content-Security-Policy'] = "frame-ancestors #{allowed_domains.join(' ')}"
     end
+
+    allow_cross_origin_isolation if @web_widget.allow_cross_origin_isolation?
+  end
+
+  # When an inbox opts into cross-origin isolation, emit the headers that let the
+  # widget load inside a cross-origin-isolated parent page: COEP/CORP, plus a CORS
+  # allow-origin echoed back for any origin already trusted via allowed_domains.
+  def allow_cross_origin_isolation
+    response.headers['Cross-Origin-Embedder-Policy'] = 'credentialless'
+    response.headers['Cross-Origin-Resource-Policy'] = 'cross-origin'
+
+    origin = request.headers['Origin']
+    return if origin.blank? || !embed_origin_allowed?(origin)
+
+    response.headers['Access-Control-Allow-Origin'] = origin
+    response.headers['Vary'] = [response.headers['Vary'], 'Origin'].compact_blank.join(', ')
+  end
+
+  # Echo the Origin only when it matches an allowed_domains entry, mirroring how
+  # the CSP frame-ancestors source for that entry would match (so CORS is never
+  # broader than the framing policy). allowed_domains is host-only by convention
+  # ("example.com"), but entries may also pin a scheme/port ("https://example.com").
+  def embed_origin_allowed?(origin)
+    origin_uri = parse_uri(origin)
+    return false if origin_uri.nil? || origin_uri.host.blank?
+
+    allowed_domains.any? { |domain| domain_matches_origin?(domain, origin_uri) }
+  end
+
+  def domain_matches_origin?(domain, origin_uri)
+    domain_uri = parse_uri(domain.include?('//') ? domain : "//#{domain}")
+    return false unless domain_uri&.host&.casecmp?(origin_uri.host)
+
+    # A scheme is enforced only when the entry pins one (a host-only entry matches
+    # any scheme); the port must be the one the entry pins, else the scheme default.
+    scheme_matches?(domain_uri, origin_uri) && port_matches?(domain_uri, origin_uri)
+  end
+
+  # A host-only entry has no scheme, so CSP resolves it against the widget
+  # response's own scheme (request.scheme) — on an https install that means the
+  # origin must be https too, with http-response -> https-origin upgrade allowed.
+  def scheme_matches?(domain_uri, origin_uri)
+    effective_scheme = domain_uri.scheme || request.scheme
+    effective_scheme == origin_uri.scheme || (effective_scheme == 'http' && origin_uri.scheme == 'https')
+  end
+
+  def port_matches?(domain_uri, origin_uri)
+    (domain_uri.port || origin_uri.default_port) == origin_uri.port
+  end
+
+  def parse_uri(value)
+    URI.parse(value)
+  rescue URI::InvalidURIError
+    nil
+  end
+
+  def allowed_domains
+    @allowed_domains ||= @web_widget.allowed_domains.to_s.split(',').map(&:strip).reject(&:empty?)
   end
 
   # Mobile WebViews (iOS/Android) load content from file:// or null origins,

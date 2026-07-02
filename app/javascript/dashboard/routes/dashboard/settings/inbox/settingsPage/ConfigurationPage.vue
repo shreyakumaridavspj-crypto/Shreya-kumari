@@ -13,6 +13,14 @@ import TextArea from 'next/textarea/TextArea.vue';
 import WhatsappReauthorize from '../channels/whatsapp/Reauthorize.vue';
 import { sanitizeAllowedDomains } from 'dashboard/helper/URLHelper';
 
+// Widget feature flags surfaced as toggles below, paired with their local data
+// field. Single source of truth so setDefaults() and updateWidgetFeatureFlags()
+// stay in sync as flags are added.
+const WIDGET_FEATURE_TOGGLES = [
+  { flag: 'allow_mobile_webview', field: 'allowMobileWebview' },
+  { flag: 'allow_cross_origin_isolation', field: 'allowCrossOriginIsolation' },
+];
+
 export default {
   components: {
     SettingsFieldSection,
@@ -38,6 +46,7 @@ export default {
     return {
       hmacMandatory: false,
       allowMobileWebview: false,
+      allowCrossOriginIsolation: false,
       whatsAppInboxAPIKey: '',
       isRequestingReauthorization: false,
       isSyncingTemplates: false,
@@ -65,7 +74,10 @@ export default {
       this.setDefaults();
     },
     allowMobileWebview() {
-      if (!this.isSettingDefaults) this.handleMobileWebviewFlag();
+      if (!this.isSettingDefaults) this.updateWidgetFeatureFlags();
+    },
+    allowCrossOriginIsolation() {
+      if (!this.isSettingDefaults) this.updateWidgetFeatureFlags();
     },
     hmacMandatory() {
       if (!this.isSettingDefaults && this.isAWebWidgetInbox)
@@ -79,9 +91,10 @@ export default {
     setDefaults() {
       this.isSettingDefaults = true;
       this.hmacMandatory = this.inbox.hmac_mandatory || false;
-      this.allowMobileWebview = (
-        this.inbox.selected_feature_flags || []
-      ).includes('allow_mobile_webview');
+      const flags = this.inbox.selected_feature_flags || [];
+      WIDGET_FEATURE_TOGGLES.forEach(({ flag, field }) => {
+        this[field] = flags.includes(flag);
+      });
       this.allowedDomains = this.inbox.allowed_domains || '';
       this.$nextTick(() => {
         this.isSettingDefaults = false;
@@ -105,12 +118,18 @@ export default {
         useAlert(this.$t('INBOX_MGMT.EDIT.API.ERROR_MESSAGE'));
       }
     },
-    async handleMobileWebviewFlag() {
+    async updateWidgetFeatureFlags() {
       try {
-        const currentFlags = this.inbox.selected_feature_flags || [];
-        const selectedFlags = this.allowMobileWebview
-          ? [...currentFlags, 'allow_mobile_webview']
-          : currentFlags.filter(f => f !== 'allow_mobile_webview');
+        // Rebuild from the local toggle state (not the possibly-stale inbox
+        // prop) so toggling both widget flags in quick succession doesn't drop
+        // one of the updates; non-widget flags on the inbox are preserved.
+        const managedFlags = WIDGET_FEATURE_TOGGLES.map(t => t.flag);
+        const selectedFlags = (this.inbox.selected_feature_flags || []).filter(
+          f => !managedFlags.includes(f)
+        );
+        WIDGET_FEATURE_TOGGLES.forEach(({ flag, field }) => {
+          if (this[field]) selectedFlags.push(flag);
+        });
 
         const payload = {
           id: this.inbox.id,
@@ -250,6 +269,15 @@ export default {
         :header="$t('INBOX_MGMT.SETTINGS_POPUP.ALLOW_MOBILE_WEBVIEW.LABEL')"
         :description="
           $t('INBOX_MGMT.SETTINGS_POPUP.ALLOW_MOBILE_WEBVIEW.SUBTITLE')
+        "
+      />
+      <SettingsToggleSection
+        v-model="allowCrossOriginIsolation"
+        :header="
+          $t('INBOX_MGMT.SETTINGS_POPUP.ALLOW_CROSS_ORIGIN_ISOLATION.LABEL')
+        "
+        :description="
+          $t('INBOX_MGMT.SETTINGS_POPUP.ALLOW_CROSS_ORIGIN_ISOLATION.SUBTITLE')
         "
       />
     </div>
