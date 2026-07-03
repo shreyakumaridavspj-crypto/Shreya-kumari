@@ -140,6 +140,7 @@ const onCaptchaError = () => {
           :label="$t('LOGIN.PASSWORD.LABEL')"
           :placeholder="$t('SET_NEW_PASSWORD.PASSWORD.PLACEHOLDER')"
           :has-error="v$.credentials.password.$error"
+          :error-message="$t('REGISTER.PASSWORD.IS_INVALID_PASSWORD')"
           @focus="isPasswordFocused = true"
           @blur="
             isPasswordFocused = false;
