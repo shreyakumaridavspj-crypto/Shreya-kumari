@@ -700,7 +700,25 @@
           "MAKE_DEFAULT": "Tornar padrão",
           "MOVE_TO_DRAFT": "Mover para rascunho",
           "PUBLISH_LOCALE": "Publicar localidade",
+          "CUSTOMIZE_CONTENT": "Localizar conteúdo",
           "DELETE": "Excluir"
+        }
+      },
+      "CONTENT_DIALOG": {
+        "TITLE": "Localizar conteúdo",
+        "DESCRIPTION": "Defina valores específicos para este idioma. Qualquer campo deixado em branco utilizará o idioma padrão.",
+        "NAME": {
+          "LABEL": "Nome"
+        },
+        "PAGE_TITLE": {
+          "LABEL": "Título da Página"
+        },
+        "HEADER_TEXT": {
+          "LABEL": "Texto do Cabeçalho"
+        },
+        "API": {
+          "SUCCESS_MESSAGE": "Conteúdo do idioma atualizado com sucesso",
+          "ERROR_MESSAGE": "Não foi possível atualizar o conteúdo do idioma. Tente novamente."
         }
       },
       "ADD_LOCALE_DIALOG": {

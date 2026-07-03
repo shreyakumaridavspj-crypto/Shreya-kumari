@@ -67,6 +67,9 @@ es:
     saml:
       feature_not_enabled: SAML feature not enabled for this account
       sso_not_enabled: SAML SSO is not enabled for this installation
+    conversations:
+      unread_counts:
+        feature_not_enabled: Conversation unread counts feature not enabled for this account
     data_import:
       data_type:
         invalid: Tipo de datos no válido
@@ -107,7 +110,7 @@ es:
         no_recording: 'No recording file provided'
         no_message: 'Call has no associated message'
         sdp_offer_required: 'sdp_offer is required'
-        contact_phone_required: 'Contact phone number is required'
+        contact_phone_required: 'Se requiere un número de teléfono de contacto'
         permission_request_failed: 'Failed to send call permission request'
     openai:
       invalid_api_key: 'OpenAI API key is invalid or revoked. Please check your key in your OpenAI dashboard.'
@@ -241,10 +244,10 @@ es:
       whatsapp:
         list_button_label: 'Choose an item'
         call_permission_request_body: 'We would like to call you regarding your conversation.'
-        unsupported_message: 'This message is unavailable.'
+        unsupported_message: 'Este mensaje no está disponible.'
       voice_call:
-        twilio: 'Voice Call'
-        whatsapp: 'WhatsApp Call'
+        twilio: 'Llamada de voz'
+        whatsapp: 'Llamada de WhatsApp'
       delivery_status:
         error_code: 'Código de error: %{error_code}'
     activity:
@@ -545,7 +548,7 @@ es:
       custom_domain_not_configured: 'Custom domain is not configured'
   super_admin:
     push_diagnostics:
-      user_not_found: 'User not found.'
+      user_not_found: 'Usuario no encontrado.'
       no_subscriptions_to_test: 'Select at least one subscription to test.'
       no_subscriptions_to_delete: 'Select at least one subscription to delete.'
       subscriptions_deleted: "Deleted %{count} subscription(s). The user's device(s) will re-register on next app launch."
