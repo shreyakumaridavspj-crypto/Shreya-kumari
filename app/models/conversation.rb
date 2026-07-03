@@ -66,7 +66,6 @@ class Conversation < ApplicationRecord
   validates :inbox_id, presence: true
   validates :contact_id, presence: true
   before_validation :validate_additional_attributes
-  before_validation :reset_agent_bot_when_assignee_present
   validates :additional_attributes, jsonb_attributes_length: true
   validates :custom_attributes, jsonb_attributes_length: true
   validates :uuid, uniqueness: true
@@ -117,11 +116,12 @@ class Conversation < ApplicationRecord
   has_many :attachments, through: :messages
   has_many :reporting_events, dependent: :destroy_async
 
+  before_save :handle_agent_bot_takeover_by_assignee
   before_save :ensure_snooze_until_reset
   before_create :determine_conversation_status
   before_create :ensure_waiting_since
 
-  after_update_commit :execute_after_update_commit_callbacks
+  after_update_commit :execute_after_update_commit_callbacks, :dispatch_agent_bot_handoff
   after_create_commit :notify_conversation_creation
   after_create_commit :load_attributes_created_by_db_triggers
   before_destroy :set_unread_count_deletion_data
@@ -271,8 +271,14 @@ class Conversation < ApplicationRecord
     self.additional_attributes = {} unless additional_attributes.is_a?(Hash)
   end
 
-  def reset_agent_bot_when_assignee_present
-    return if assignee_id.blank?
+  def handle_agent_bot_takeover_by_assignee
+    return if assignee_id.blank? || assignee_agent_bot_id.blank?
+
+    if pending?
+      self.status = :open
+      self.waiting_since ||= Time.current
+      @agent_bot_handoff_by_assignee = true
+    end
 
     self.assignee_agent_bot_id = nil
   end
@@ -338,6 +344,13 @@ class Conversation < ApplicationRecord
     }.each do |event, condition|
       condition.call && dispatcher_dispatch(event, status_change)
     end
+  end
+
+  def dispatch_agent_bot_handoff
+    return unless @agent_bot_handoff_by_assignee
+
+    dispatcher_dispatch(CONVERSATION_BOT_HANDOFF)
+    @agent_bot_handoff_by_assignee = false
   end
 
   def dispatcher_dispatch(event_name, changed_attributes = nil)
